@@ -24,6 +24,7 @@ public:
         ++tick;
         MidiBuffer none; AudioBuffer<float> buf (2, 256);
         for (int i = 0; i < 8; ++i) { buf.clear(); proc->processBlock (buf, none); }                  // the audio thread would be doing this
+        if (tick == 11) { MidiBuffer cc; cc.addEvent (MidiMessage::controllerEvent (1, 1, 80), 0); AudioBuffer<float> b (2, 256); b.clear(); proc->processBlock (b, cc); }   // mod wheel: parks the turntable
         if (tick == 8) proc->pushCommand ({ MicrowaveProcessor::Command::NoteOn, 7, 48, 0 });          // C3 from "MIDI"
         if (tick == 14)
         {

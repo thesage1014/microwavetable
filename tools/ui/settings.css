@@ -1,0 +1,49 @@
+<style id="settings">
+/* the gear beside START, and the drawer of MIDI settings that slides out under the microwave */
+.gorow{display:flex;gap:1.1cqw}
+.gorow .go{flex:1;min-width:0}
+.mbtn.gear{flex:none;display:grid;place-items:center;padding:0 1.2cqw}
+.mbtn.gear svg{width:2.9cqw;height:2.9cqw;fill:currentColor;transition:transform .45s cubic-bezier(.4,0,.2,1)}
+.mbtn.gear[aria-expanded="true"]{background:#ffc566}
+.mbtn.gear[aria-expanded="true"] svg{transform:rotate(60deg)}
+.drawer{display:grid;grid-template-rows:0fr;transition:grid-template-rows .4s cubic-bezier(.4,0,.2,1);margin:0 2.2cqw}
+.drawer.open{grid-template-rows:1fr}
+.drawer-clip{min-height:0;overflow:hidden}
+.tray{box-sizing:border-box;padding:1.3cqw 1.8cqw 1.6cqw;background:linear-gradient(var(--plastic-lo),var(--plastic));border:.5cqw solid var(--ink);border-top:0;
+  border-radius:0 0 1.6cqw 1.6cqw;box-shadow:inset 0 1.2cqw 1.6cqw -.8cqw rgba(0,0,0,.35),1.4cqw 0 0 rgba(0,0,0,.28)}
+.thead{display:flex;justify-content:space-between;align-items:baseline;gap:2cqw;margin-bottom:1cqw;font:700 max(8px,1.15cqw)/1 var(--pixel);letter-spacing:.08em;color:#4a4436}
+.thead .tnote{font-weight:400;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbody{display:grid;grid-template-columns:minmax(0,22fr) minmax(0,78fr);gap:2cqw;align-items:stretch}
+.togs{display:grid;grid-template-columns:1fr 1fr;gap:.9cqw;align-content:center}
+.dtog{font:700 max(7px,.95cqw)/1.15 var(--pixel);letter-spacing:.03em;color:var(--ink);background:#d3cbb4;border:.35cqw solid var(--ink);border-radius:.6cqw;
+  padding:.9cqw .3cqw;cursor:pointer;box-shadow:0 .45cqw 0 var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7cqw;transition:transform .06s,box-shadow .06s;min-height:5.6cqw}
+.dtog:hover{background:#e2dac4}
+.dtog:active{transform:translateY(.35cqw);box-shadow:0 .1cqw 0 var(--ink)}
+.dtog:focus-visible{outline:.4cqw solid var(--amber);outline-offset:.3cqw}
+.dtog::before{content:"";width:1.1cqw;height:1.1cqw;border-radius:50%;background:#5b3b30;border:.25cqw solid var(--ink);flex:none}
+.dtog[aria-pressed="true"]::before{background:#ff9d2e;box-shadow:0 0 .9cqw #ff9d2e}
+.knobs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.6cqw;align-items:start}
+.knob{display:flex;flex-direction:column;align-items:center;gap:.55cqw;min-width:0;padding:.5cqw .2cqw .6cqw;border:.25cqw solid rgba(70,58,34,.3);border-radius:.8cqw;background:rgba(0,0,0,.03);
+  cursor:ns-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+.knob:focus-visible{outline:.4cqw solid var(--amber);outline-offset:.2cqw}
+.knob .kl{font:700 max(7px,.95cqw)/1 var(--pixel);letter-spacing:.06em;color:#4a4436;white-space:nowrap}
+.knob .kd{position:relative;width:4.8cqw;height:4.8cqw;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f3ecd8,#d3cbb4 60%,#b9b098);border:.4cqw solid var(--ink);box-shadow:0 .45cqw 0 var(--ink);transform:rotate(var(--a,-135deg))}
+.knob .kd i{position:absolute;left:50%;top:7%;width:.55cqw;height:34%;margin-left:-.275cqw;background:var(--ink);border-radius:.3cqw}
+.knob:active .kd{box-shadow:0 .2cqw 0 var(--ink)}
+.knob output{font:400 max(11px,1.45cqw)/1 var(--lcdfont);color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums;background:var(--lcd);color:var(--amber);padding:.35cqw .7cqw .2cqw;border-radius:.4cqw;min-width:76%;text-align:center;box-sizing:border-box}
+.knob.pos .kd{outline:.3cqw dashed rgba(70,58,34,.45);outline-offset:.45cqw}
+/* make room: shrink the whole microwave so the open drawer and the keyboard still fit the window */
+@media (min-aspect-ratio:7/10){.room.dopen{--w:max(min(94vw,1040px,calc((100vh - 90px)/(.86 + var(--dk,.19)))),min(94vw,660px))}}
+@supports (height:100dvh){@media (min-aspect-ratio:7/10){.room.dopen{--w:max(min(94vw,1040px,calc((100dvh - 90px)/(.86 + var(--dk,.19)))),min(94vw,660px))}}}
+.wrap{transition:width .4s cubic-bezier(.4,0,.2,1)}
+@container (max-width:640px){
+  .tbody{grid-template-columns:minmax(0,1fr)}
+  .togs{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .knobs{grid-template-columns:repeat(4,minmax(0,1fr));gap:1.4cqw}
+  .knob .kd{width:9cqw;height:9cqw}
+  .knob .kl{font-size:max(8px,1.8cqw)}.knob output{font-size:max(12px,2.8cqw)}
+  .dtog{font-size:max(8px,1.7cqw);min-height:10cqw;gap:1.4cqw}.dtog::before{width:2cqw;height:2cqw}
+  .thead{font-size:max(8px,2cqw)}.thead .tnote{display:none}
+  .mbtn.gear svg{width:5cqw;height:5cqw}.mbtn.gear{padding:0 3cqw}
+}
+</style>

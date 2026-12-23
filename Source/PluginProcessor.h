@@ -48,7 +48,7 @@ public:
     void setMesh (std::vector<float> raw, char up, const juce::String& name, const juce::String& shape);
     MeshInfo getMesh() const { const juce::ScopedLock sl (meshLock); return mesh; }
 
-    struct Command { enum Type { NoteOn, NoteOff, Phase, Grab, Release, AllOff } type = AllOff; int id = 0, midi = 0; double a = 0; };
+    struct Command { enum Type { NoteOn, NoteOff, Phase, Grab, Release, AllOff, Free } type = AllOff; int id = 0, midi = 0; double a = 0; };
     void pushCommand (const Command& c);
 
     // read by the editor (any thread)
@@ -57,6 +57,8 @@ public:
     std::atomic<int> topNote { -1 };               // the note currently sounding (last note wins), or -1
     std::atomic<float> scanProgress { -1.f };      // -1 idle, 0..1 building
     std::atomic<int> scanResult { 0 };             // 0 none yet, 1 ok, 2 laser saw nothing
+    std::atomic<double> uiPos { 0.0 };             // turntable position control, 0..1 (from the knob, host automation or MIDI)
+    std::atomic<bool> uiHold { false };            // the turntable is being held at that position (not spinning)
     std::atomic<int> meshSerial { 0 };             // bumps whenever a new object is loaded (including from saved state)
 
     // The scanned wavetable as one cycle per frame (FRAMES x TABLE_SIZE samples), for exporting. False while a scan is running.
@@ -78,6 +80,9 @@ private:
     void playTop (bool forceRetrig);
     void renderSegment (float* out, int n);
     void publishHeld();
+    void positionInput (double p);                 // a new value for turntable position: from a MIDI CC, the knob or automation
+    void releaseHold();
+    double positionAngle (double p) const;
 
     std::unique_ptr<mw::Voice> voice;
     double sr = 48000;
@@ -89,12 +94,17 @@ private:
     std::vector<Held> held;
     double vel = 0, tau = 0.9; bool coasting = false, grabbed = false; std::atomic<bool> snapVel { true };
     float lastSpeed = 0, lastRun = 1;
+    // turntable position control
+    double posSrc = 0, posSm = 0, posIdle = 0; float lastPosParam = 0;
+    bool posLive = false, holding = false;
+    std::atomic<bool> resyncPos { true };
 
     juce::AbstractFifo fifo { 512 };
     Command fifoData[512];
     juce::CriticalSection fifoLock;                 // producers only (message thread / editor), never the audio thread
 
-    std::atomic<float> *pSpeed, *pVol, *pDist, *pLegato, *pRun, *pRestart;
+    std::atomic<float> *pSpeed, *pVol, *pDist, *pLegato, *pRun, *pRestart,
+        *pPos, *pMidiPos, *pCC, *pCh, *pHold, *pInv, *pSmooth, *pSpan, *pOff, *pResume;
 
     // mesh + builder
     mutable juce::CriticalSection exportLock;

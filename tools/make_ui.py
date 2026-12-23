@@ -47,6 +47,15 @@ rep('.pad{display:grid;grid-template-columns:1fr 1fr;gap:1.1cqw}',
 rep('<button class="mbtn" id="btnUp" type="button" title="Which axis of the STL points up">UP: Z</button>',
     '<button class="mbtn" id="btnUp" type="button" title="Which axis of the STL points up">UP: Z</button>\n            <button class="mbtn" id="btnExport" type="button" title="Save the wavetable as a .wav for Serum, Vital, Surge and others">EXPORT</button>')
 
+# ---- gear beside START, and the MIDI settings drawer under the microwave
+ui = root / 'tools' / 'ui'
+gear = (ui / 'gear.txt').read_text().strip()
+rep('<button class="mbtn go wide" id="btnGo" type="button" title="Start or stop the turntable">STOP</button>',
+    (ui / 'settings.html').read_text().replace('@@GEAR@@', gear).strip())
+rep('<input type="file" id="stlFile" accept=".stl,model/stl,application/sla,application/octet-stream" hidden>\n        </div>\n      </div>\n',
+    '<input type="file" id="stlFile" accept=".stl,model/stl,application/sla,application/octet-stream" hidden>\n        </div>\n      </div>\n' + (ui / 'drawer.html').read_text())
+rep('<script src="three.min.js"></script>', (ui / 'settings.css').read_text() + '<script src="three.min.js"></script>')
+
 # ---- state that no longer exists on this side
 rep("let vel = 0, coasting = false, tau = 0.9, sentVel = NaN, syncAfter = 0;   // turntable speed in revolutions per second (signed), and how it eases",
     "let vel = 0, syncAfter = 0;   // turntable speed in revolutions per second (signed), as reported by the plugin")
@@ -139,14 +148,19 @@ between("  const speedOf = s =>", "  /* ----- keyboard: layout", '''  const spee
   bindFader($('fDist'), 'distort', updateDist);
   updateSpeed(); updateVol(); updateDist();
 
-  function showRun(on) {
-    state.running = on;
+  let holdNow = false;                                     // the turntable is parked at a MIDI position (so START means "let it spin again")
+  function paintGo() {
+    const on = state.running && !holdNow;
     $('btnGo').textContent = on ? 'STOP' : 'START';
     $('btnGo').classList.toggle('on', on);
     $('micro').classList.toggle('running', on);
   }
+  function showRun(on) { state.running = on; paintGo(); }
   function showLegato(on) { state.legato = on; $('btnLegato').setAttribute('aria-pressed', String(on)); }
-  $('btnGo').addEventListener('click', () => { showRun(!state.running); setParam('run', state.running ? 1 : 0); });
+  $('btnGo').addEventListener('click', () => {
+    if (holdNow) { bridge.send({ t: 'free' }); if (!state.running) { showRun(true); setParam('run', 1); } return; }   // parked by the controller: spin again
+    showRun(!state.running); setParam('run', state.running ? 1 : 0);
+  });
   $('btnLegato').addEventListener('click', () => { showLegato(!state.legato); setParam('legato', state.legato ? 1 : 0); });
   showRun(true);
 
@@ -156,9 +170,14 @@ between("  const speedOf = s =>", "  /* ----- keyboard: layout", '''  const spee
     if ('distort' in p && !touching.get('distort')) { $('fDist').value = p.distort; updateDist(); }
     if ('legato' in p) showLegato(p.legato > 0.5);
     if ('run' in p) showRun(p.run > 0.5);
+    syncSettings(p);
   }
 
+@@SETTINGS_JS@@
+
 ''')
+
+rep('@@SETTINGS_JS@@\n', (ui / 'settings.js').read_text())
 
 # ---- keyboard: notes go to the plugin
 between("  /* Mono voice, last note wins;", "  window.addEventListener('keydown', e => {\n    if (e.ctrlKey", '''  /* Notes go to the plugin, which plays them (mono, last note wins) together with any MIDI coming from the host. */
@@ -242,8 +261,9 @@ between("  window.__microwave = {", "})();\n</script>\n</body>", '''  if (JB) {
         if (m.scan >= 0) { scanning = true; $('lcdInfo').textContent = 'SCANNING ' + Math.round(100 * m.scan) + '%'; }
         else if (scanning) { scanning = false; if (m.res === 2) setLcd('NO LINE', 'LASER HIT NOTHING'); else refreshInfo(); }
         if (m.params) applyParams(m.params);
+        syncPos(m.pp, m.hold);
       } else if (m.t === 'hello') {                       // the window has just opened (or the host loaded a song): show what the plugin holds
-        applyParams(m.params);
+        applyParams(m.params); syncPos(m.pp, m.hold);
         raw = b64ToF32(m.mesh.b64); up = m.mesh.up; modelName = m.mesh.name; shapeId = m.mesh.shape;
         setTaken(slots.has(shapeId) ? shapeId : null); showMesh();
         state.phase = wrap1(m.spin); syncAfter = 0;

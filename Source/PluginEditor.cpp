@@ -133,6 +133,8 @@ void MicrowaveEditor::sendHello()
     mo->setProperty ("shape", m.shape);
     o->setProperty ("mesh", var (mo.get()));
     o->setProperty ("spin", proc.uiSpin.load());
+    o->setProperty ("pp", proc.uiPos.load());
+    o->setProperty ("hold", proc.uiHold.load());
     lastMeshSerial = proc.meshSerial.load();
     emit (o);
 }
@@ -146,6 +148,8 @@ void MicrowaveEditor::timerCallback()
     o->setProperty ("t", "pos");
     o->setProperty ("spin", proc.uiSpin.load());
     o->setProperty ("vel", proc.uiVel.load());
+    o->setProperty ("pp", proc.uiPos.load());
+    o->setProperty ("hold", proc.uiHold.load());
     o->setProperty ("scan", (double) proc.scanProgress.load());
     o->setProperty ("res", proc.scanResult.load());
     Array<var> held;
@@ -192,6 +196,7 @@ void MicrowaveEditor::onMessage (const var& v)
     }
     else if (t == "open")    openFile();
     else if (t == "export")  exportWavetable();
+    else if (t == "free")    proc.pushCommand ({ C::Free, 0, 0, 0.0 });
     else if (t == "phase")   proc.pushCommand ({ C::Phase, 0, 0, (double) v["v"] });
     else if (t == "grab")    { grabbing = true;  proc.pushCommand ({ C::Grab, 0, 0, (double) v["v"] }); }
     else if (t == "release") { grabbing = false; proc.pushCommand ({ C::Release, 0, 0, (double) v["vel"] }); }

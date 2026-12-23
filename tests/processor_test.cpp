@@ -80,6 +80,112 @@ int main()
     for (int i = 0; i < 800; ++i) process (none);
     CHECK (std::abs (p.uiVel.load() - 0.13) < 0.02, "and the flick decays back to the set speed (%.3f)", p.uiVel.load());
 
+    // ---- turntable position control (MIDI CC, knob/automation, hold, span, offset, invert, resume) ----
+    {
+        auto setP = [&] (const char* id, float real) { auto* a = p.apvts.getParameter (id); a->setValueNotifyingHost (a->convertTo0to1 (real)); };
+        auto cc = [&] (int num, int val, int ch = 1) { MidiBuffer m; m.addEvent (MidiMessage::controllerEvent (ch, num, val), 0); process (m); };
+        auto run = [&] (int blocks) { for (int i = 0; i < blocks; ++i) process (none); };
+        auto angDiff = [] (double a, double b) { double d = a - b; d -= std::round (d); return std::abs (d); };
+        setP ("run", 1.f); setP ("speed", 0.296f); setP ("posSmooth", 0.f); setP ("posHold", 1.f); setP ("midiPos", 1.f);
+        run (600);
+        CHECK (! p.uiHold.load() && p.uiVel.load() > 0.05, "spinning normally before any position input (vel %.3f)", p.uiVel.load());
+
+        cc (1, 100); run (30);
+        CHECK (p.uiHold.load() && p.uiVel.load() == 0.0, "CC1 takes over: held, not spinning");
+        CHECK (angDiff (p.uiSpin.load(), 100 / 127.0) < 0.01 && std::abs (p.uiPos.load() - 100 / 127.0) < 1e-6, "CC 100 puts the turntable at %.3f (at %.3f)", 100 / 127.0, p.uiSpin.load());
+        cc (1, 64); run (30);
+        CHECK (angDiff (p.uiSpin.load(), 64 / 127.0) < 0.01, "CC 64 moves it to %.3f (at %.3f)", 64 / 127.0, p.uiSpin.load());
+        const double held0 = p.uiSpin.load(); run (200);
+        CHECK (p.uiSpin.load() == held0, "it stays put with no further input");
+
+        cc (7, 10); cc (1, 20, 3); run (30);                              // other CC, and all channels listened to while omni
+        CHECK (angDiff (p.uiSpin.load(), 20 / 127.0) < 0.01, "other controllers are ignored, any channel accepted while omni (%.3f)", p.uiSpin.load());
+        setP ("posCh", 2.f); cc (1, 100, 3); run (20);
+        CHECK (angDiff (p.uiSpin.load(), 20 / 127.0) < 0.01, "a different channel is ignored when one is chosen");
+        cc (1, 100, 2); run (20);
+        CHECK (angDiff (p.uiSpin.load(), 100 / 127.0) < 0.01, "the chosen channel is heard");
+        setP ("posCh", 0.f);
+        setP ("posCC", 74.f); cc (1, 5); run (20);
+        CHECK (angDiff (p.uiSpin.load(), 100 / 127.0) < 0.01, "CC number is configurable (old number now ignored)");
+        cc (74, 127); run (20);
+        CHECK (angDiff (p.uiSpin.load(), 1.0) < 0.01, "and the new number works");
+        setP ("posCC", 1.f);
+
+        setP ("posSpan", 2.f); cc (1, 127); run (30);
+        CHECK (angDiff (p.uiSpin.load(), 2.0) < 0.01 && std::abs (p.uiPos.load() - 1.0) < 1e-6, "span 2 turns: full CC is two revolutions (back at start) (%.3f)", p.uiSpin.load());
+        setP ("posSpan", 0.5f); setP ("posOffset", 90.f); cc (1, 127); run (30);
+        CHECK (angDiff (p.uiSpin.load(), 0.75) < 0.01, "offset 90deg + half a turn lands at %.3f (at %.3f)", 0.75, p.uiSpin.load());
+        setP ("posInvert", 1.f); cc (1, 127); run (30);
+        CHECK (angDiff (p.uiSpin.load(), 0.25 - 0.5) < 0.01, "invert: 0.25 - 0.5 = %.3f, at %.3f", std::fmod (0.25 - 0.5 + 1.0, 1.0), p.uiSpin.load());
+        setP ("posInvert", 0.f); setP ("posSpan", 1.f); setP ("posOffset", 0.f);
+
+        // smoothing: with 300 ms the turntable is still travelling a little later, and arrives in the end
+        setP ("posSmooth", 300.f); cc (1, 0); run (6);
+        CHECK (angDiff (p.uiSpin.load(), 0.0) > 0.05, "smoothing: not there yet after ~30 ms (at %.3f)", p.uiSpin.load());
+        run (400);
+        CHECK (angDiff (p.uiSpin.load(), 0.0) < 0.01, "smoothing: it gets there (at %.3f)", p.uiSpin.load());
+        setP ("posSmooth", 0.f);
+
+        // the position parameter itself (knob, host automation) does the same as the CC
+        setP ("position", 0.5f); run (30);
+        CHECK (p.uiHold.load() && angDiff (p.uiSpin.load(), 0.5) < 0.01, "position parameter 0.5 puts it at half a turn (%.3f)", p.uiSpin.load());
+
+        // getting out of hold: Free command, and run toggles
+        p.pushCommand ({ MicrowaveProcessor::Command::Free, 0, 0, 0.0 }); run (300);
+        CHECK (! p.uiHold.load() && p.uiVel.load() > 0.05, "Free sets the turntable spinning again (vel %.3f)", p.uiVel.load());
+        cc (1, 50); run (20); CHECK (p.uiHold.load(), "held again");
+        setP ("run", 0.f); run (20); CHECK (! p.uiHold.load(), "pressing STOP leaves hold too");
+        setP ("run", 1.f); run (300);
+        cc (1, 50); run (20);
+        p.pushCommand ({ MicrowaveProcessor::Command::Grab, 0, 0, 0.3 }); run (20);
+        CHECK (! p.uiHold.load(), "grabbing the turntable leaves hold");
+        cc (1, 120); run (20);
+        CHECK (angDiff (p.uiSpin.load(), 0.3) < 0.01, "and CC is ignored while a hand is on it (%.3f)", p.uiSpin.load());
+        p.pushCommand ({ MicrowaveProcessor::Command::Release, 0, 0, 0.0 }); run (600);
+
+        // resume after N seconds without input
+        setP ("posResume", 0.3f); cc (1, 40); run (20);
+        CHECK (p.uiHold.load(), "held right after input");
+        run (150);                                                         // ~0.8 s at 256/48000
+        CHECK (! p.uiHold.load(), "resumes spinning after the resume time");
+        run (200);
+        CHECK (p.uiVel.load() > 0.05, "and is turning (vel %.3f)", p.uiVel.load());
+        setP ("posResume", 0.f);
+
+        // the controller can be switched off
+        setP ("midiPos", 0.f); cc (1, 90); run (20);
+        CHECK (! p.uiHold.load(), "with MIDI control switched off, CCs do nothing");
+        setP ("midiPos", 1.f);
+
+        // without hold: sets the angle, keeps turning
+        setP ("posHold", 0.f); cc (1, 0); run (20);
+        const double a0 = p.uiSpin.load(); run (100);
+        CHECK (! p.uiHold.load() && p.uiVel.load() > 0.05 && p.uiSpin.load() != a0, "hold off: still turns after a CC (vel %.3f)", p.uiVel.load());
+        cc (1, 64); run (10);
+        CHECK (angDiff (p.uiSpin.load(), 64 / 127.0) < 0.05, "hold off: CC sets the angle (%.3f)", p.uiSpin.load());
+        setP ("posHold", 1.f);
+
+        // a note with restart on does not fight a held position
+        setP ("restart", 1.f); cc (1, 100); run (20);
+        { MidiBuffer m; m.addEvent (MidiMessage::noteOn (1, 48, (uint8) 100), 0); process (m); }
+        run (20);
+        CHECK (angDiff (p.uiSpin.load(), 100 / 127.0) < 0.01, "restart-on-note leaves a held position alone (%.3f)", p.uiSpin.load());
+        { MidiBuffer m; m.addEvent (MidiMessage::noteOff (1, 48), 0); process (m); }
+        setP ("restart", 0.f);
+        p.pushCommand ({ MicrowaveProcessor::Command::Free, 0, 0, 0.0 }); run (50);
+
+        // saved and restored: the parameters come back, and loading is not mistaken for a move
+        setP ("posCC", 21.f); setP ("posSpan", 1.5f); setP ("posHold", 0.f);
+        MemoryBlock st; p.getStateInformation (st);
+        MicrowaveProcessor r2; r2.setPlayConfigDetails (0, 2, sr, bs); r2.prepareToPlay (sr, bs);
+        r2.setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (std::abs (r2.apvts.getRawParameterValue ("posCC")->load() - 21.f) < 1e-3f && std::abs (r2.apvts.getRawParameterValue ("posSpan")->load() - 1.5f) < 1e-3f
+               && r2.apvts.getRawParameterValue ("posHold")->load() < 0.5f, "position settings restored from saved state");
+        AudioBuffer<float> b2 (2, bs); MidiBuffer m2; for (int i = 0; i < 5; ++i) { b2.clear(); r2.processBlock (b2, m2); }
+        CHECK (! r2.uiHold.load(), "a restored song does not start held");
+        setP ("posCC", 1.f); setP ("posSpan", 1.f); setP ("posHold", 1.f);
+    }
+
     // saved state round trip
     p.apvts.getParameter ("distort")->setValueNotifyingHost (0.8f);
     p.apvts.getParameter ("speed")->setValueNotifyingHost (p.apvts.getParameter ("speed")->convertTo0to1 (-0.5f));

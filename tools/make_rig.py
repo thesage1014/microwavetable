@@ -42,7 +42,7 @@ html = rep(html, '<link rel="preconnect" href="https://fonts.gstatic.com" crosso
 html = rep(html, '<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet">', fonts)
 html = re.sub(r'<meta name="claude:search"[^\n]*\n', '', html)
 html = rep(html, '<title>Microwave synth</title>', '<title>Micro-wavetable rig</title>')
-html = rep(html, '<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- Micro-wavetable, interface for the physical laser scanner. Copyright (c) 2026 Eric Pugh. Free to use and to make music with; see LICENSE. -->')
+html = rep(html, '<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- Micro-wavetable, interface for the physical laser scanner. Copyright (c) 2026 Eric Pugh. All rights reserved except as granted in LICENSE. -->')
 html = rep(html, '</style>\n</head>', (parts / 'rig.css').read_text() + '</style>\n</head>')
 
 html = rep(html, '<div class="window" id="win" tabindex="0" role="slider" aria-label="Turntable angle. Drag, or use the left and right arrow keys." aria-valuemin="0" aria-valuemax="360" aria-valuenow="0">',

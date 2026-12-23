@@ -19,6 +19,24 @@ AudioProcessorValueTreeState::ParameterLayout MicrowaveProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "legato", 1 }, "Legato", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "run", 1 }, "Turntable Running", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "restart", 1 }, "Restart Turntable On Note", false));
+
+    // Turntable position: the dial angle as a 0..1 control, so a knob, a MIDI controller or host automation can scrub the wavetable.
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "position", 1 }, "Turntable Position", NormalisableRange<float> (0.f, 1.f), 0.f,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100)) + "%"; })));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "midiPos", 1 }, "MIDI Controls Position", true));
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { "posCC", 1 }, "Position CC Number", 0, 127, 1));
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { "posCh", 1 }, "Position MIDI Channel", 0, 16, 0,
+        AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("Omni") : String (v); })));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "posHold", 1 }, "Hold Turntable At Position", true));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "posInvert", 1 }, "Invert Position", false));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "posSmooth", 1 }, "Position Smoothing", NormalisableRange<float> (0.f, 500.f, 1.f), 30.f,
+        AudioParameterFloatAttributes().withLabel ("ms")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "posSpan", 1 }, "Position Span", NormalisableRange<float> (0.25f, 4.f), 1.f,
+        AudioParameterFloatAttributes().withLabel ("turns")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "posOffset", 1 }, "Position Offset", NormalisableRange<float> (0.f, 360.f, 1.f), 0.f,
+        AudioParameterFloatAttributes().withLabel ("deg")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "posResume", 1 }, "Resume Spin After", NormalisableRange<float> (0.f, 10.f), 0.f,
+        AudioParameterFloatAttributes().withLabel ("s").withStringFromValueFunction ([] (float v, int) { return v < 0.05f ? String ("Never") : String (v, 1) + " s"; })));
     return l;
 }
 
@@ -30,6 +48,11 @@ MicrowaveProcessor::MicrowaveProcessor()
     pSpeed = apvts.getRawParameterValue ("speed");   pVol = apvts.getRawParameterValue ("volume");
     pDist = apvts.getRawParameterValue ("distort");  pLegato = apvts.getRawParameterValue ("legato");
     pRun = apvts.getRawParameterValue ("run");       pRestart = apvts.getRawParameterValue ("restart");
+    pPos = apvts.getRawParameterValue ("position");  pMidiPos = apvts.getRawParameterValue ("midiPos");
+    pCC = apvts.getRawParameterValue ("posCC");      pCh = apvts.getRawParameterValue ("posCh");
+    pHold = apvts.getRawParameterValue ("posHold");  pInv = apvts.getRawParameterValue ("posInvert");
+    pSmooth = apvts.getRawParameterValue ("posSmooth"); pSpan = apvts.getRawParameterValue ("posSpan");
+    pOff = apvts.getRawParameterValue ("posOffset"); pResume = apvts.getRawParameterValue ("posResume");
     for (auto& r : retired) r.store (nullptr);
 
     // the start object is the bunny, so a fresh instance makes sound before any window is opened
@@ -134,6 +157,7 @@ void MicrowaveProcessor::prepareToPlay (double sampleRate, int)
     if (current) v->setBank (current->d.data());
     voice = std::move (v);
     snapVel = true; held.clear(); publishHeld();
+    resyncPos = true;
 }
 
 bool MicrowaveProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -174,7 +198,7 @@ void MicrowaveProcessor::noteOn (int id, int midi)
     const bool wasEmpty = held.empty();
     if (held.size() >= 32) held.erase (held.begin());
     held.push_back ({ id, midi });
-    if (wasEmpty && pRestart->load() > 0.5f) voice->chaseTo (0.0);       // every note starts the sweep from the same place
+    if (wasEmpty && pRestart->load() > 0.5f && ! holding) voice->chaseTo (0.0);       // every note starts the sweep from the same place
     playTop (wasEmpty);
     publishHeld();
 }
@@ -199,20 +223,59 @@ void MicrowaveProcessor::handleCommand (const Command& c)
         case Command::NoteOn:  noteOn (c.id, c.midi); break;
         case Command::NoteOff: noteOff (c.id); break;
         case Command::AllOff:  held.clear(); voice->gateOff(); publishHeld(); break;
-        case Command::Phase:   voice->chaseTo (c.a); break;
-        case Command::Grab:    grabbed = true; vel = 0; coasting = false; voice->setRun (false); voice->chaseTo (c.a); break;
+        case Command::Phase:   releaseHold(); voice->chaseTo (c.a); break;
+        case Command::Free:    releaseHold(); break;
+        case Command::Grab:    releaseHold(); grabbed = true; vel = 0; coasting = false; voice->setRun (false); voice->chaseTo (c.a); break;
         case Command::Release: grabbed = false; vel = c.a; coasting = true; tau = 0.9; break;       // let go while moving = a flick
     }
+}
+
+// Turntable position control. Any new position value (MIDI CC, the knob, automation) lands here. With "hold" on the turntable stops
+// spinning and sits where the control says; with it off the turntable is set to that angle and keeps turning from there.
+double MicrowaveProcessor::positionAngle (double p) const
+{
+    return pOff->load() / 360.0 + (pInv->load() > 0.5f ? -1.0 : 1.0) * pSpan->load() * p;
+}
+
+void MicrowaveProcessor::positionInput (double p)
+{
+    if (grabbed) return;                                                // a hand on the turntable wins
+    posSrc = jlimit (0.0, 1.0, p);
+    if (! posLive) { posLive = true; posSm = posSrc; }                  // the first move of a gesture goes straight there; later ones are smoothed
+    posIdle = 0;
+    if (pHold->load() > 0.5f) holding = true;
+}
+
+void MicrowaveProcessor::releaseHold()
+{
+    posLive = false;
+    if (! holding) return;
+    holding = false; coasting = true; tau = 0.3;                        // spin up again from where it stands
 }
 
 void MicrowaveProcessor::renderSegment (float* out, int n)
 {
     const float sp = pSpeed->load(), rn = pRun->load();
     if (sp != lastSpeed) { lastSpeed = sp; if (! snapVel) { coasting = true; tau = 0.12; } }       // slider moves ease in
-    if (rn != lastRun)   { lastRun = rn;   if (! snapVel) { coasting = true; tau = 0.3; } }        // start and stop spin up and brake
+    if (rn != lastRun)   { lastRun = rn;   if (! snapVel) { coasting = true; tau = 0.3; } if (holding) releaseHold(); }   // start and stop spin up and brake
     const double target = rn > 0.5f ? speedOf (sp) : 0.0, dt = n / sr;
     if (snapVel) { vel = target; coasting = false; snapVel = false; }
-    if (! grabbed)
+
+    if (posLive)
+    {
+        const double smooth = pSmooth->load() / 1000.0;
+        const bool moving = std::abs (posSm - posSrc) > 1e-4;
+        posSm = smooth < 0.0005 ? posSrc : posSm + (posSrc - posSm) * (1 - std::exp (-dt / smooth));
+        if (holding || moving) voice->chaseTo (positionAngle (posSm));
+        if (holding)
+        {
+            posIdle += dt;
+            const double resume = pResume->load();
+            if (resume >= 0.05 && posIdle > resume) releaseHold();
+        }
+    }
+    if (holding) { vel = 0; coasting = false; voice->setRun (false); }
+    else if (! grabbed)
     {
         if (coasting)
         {
@@ -232,6 +295,12 @@ void MicrowaveProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     const int n = buffer.getNumSamples();
     buffer.clear();
     if (! voice) return;
+
+    {   // turntable position as a plain parameter: a knob move or host automation counts as input
+        const float pp = pPos->load();
+        if (resyncPos.exchange (false)) { lastPosParam = pp; posSrc = posSm = pp; posLive = false; holding = false; }
+        else if (pp != lastPosParam) { lastPosParam = pp; positionInput (pp); }
+    }
 
     if (auto* p = pending.exchange (nullptr))                    // a freshly built bank is swapped in between blocks
     {
@@ -255,11 +324,15 @@ void MicrowaveProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
         if (m.isNoteOn())                  noteOn (1000 + m.getNoteNumber(), m.getNoteNumber());
         else if (m.isNoteOff())            noteOff (1000 + m.getNoteNumber());
         else if (m.isAllNotesOff() || m.isAllSoundOff()) handleCommand ({ Command::AllOff });
+        else if (m.isController() && pMidiPos->load() > 0.5f && m.getControllerNumber() == roundToInt (pCC->load())
+                 && (roundToInt (pCh->load()) == 0 || m.getChannel() == roundToInt (pCh->load())))
+            positionInput (m.getControllerValue() / 127.0);
     }
     if (pos < n) renderSegment (out + pos, n - pos);
     for (int c = 1; c < buffer.getNumChannels(); ++c) buffer.copyFrom (c, 0, out, n);
 
     uiSpin.store (voice->getSpin()); uiVel.store (grabbed ? 0.0 : vel);
+    uiPos.store (posSrc); uiHold.store (holding);
 }
 
 //==============================================================================
@@ -306,6 +379,7 @@ void MicrowaveProcessor::setStateInformation (const void* data, int size)
     if (gz.read (m.raw.data(), numFloats * (int) sizeof (float)) != numFloats * (int) sizeof (float)) return;
     if (m.up != 'x' && m.up != 'y') m.up = 'z';
     setMesh (std::move (m.raw), m.up, m.name, m.shape);
+    resyncPos = true;                                                // the saved position is where it starts, not a move
     snapVel = true;                                                  // a loaded song starts at its saved speed, not easing from the old one
 }
 

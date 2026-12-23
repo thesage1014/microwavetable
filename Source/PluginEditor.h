@@ -22,9 +22,10 @@ private:
 
     MicrowaveProcessor& proc;
     std::unique_ptr<juce::WebBrowserComponent> web;
-    juce::StringArray ids { "speed", "volume", "distort", "legato", "run", "restart" };
-    float lastSent[6] = {};
-    bool haveSent[6] = {};
+    juce::StringArray ids { "speed", "volume", "distort", "legato", "run", "restart",
+                            "position", "midiPos", "posCC", "posCh", "posHold", "posInvert", "posSmooth", "posSpan", "posOffset", "posResume" };
+    float lastSent[16] = {};
+    bool haveSent[16] = {};
     int lastMeshSerial = -1;
     bool grabbing = false, pageReady = false;
     std::shared_ptr<juce::FileChooser> chooser;

@@ -25,6 +25,6 @@ rep('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n', ''
 rep('<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet">', fonts)
 rep('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'three.min.js')
 rep('<title>Microwave synth</title>', '<title>Micro-wavetable</title>')
-rep('<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- Micro-wavetable web version. Copyright (c) 2026 Eric Pugh. Free to use and to make music with; see LICENSE. -->')
+rep('<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- Micro-wavetable web version. Copyright (c) 2026 Eric Pugh. All rights reserved except as granted in LICENSE. -->')
 (root / 'web' / 'index.html').write_text(src)
 print('web/index.html', len(src) // 1024, 'KB')

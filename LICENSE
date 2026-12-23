@@ -1,68 +1,43 @@
 Micro-wavetable Licence
 
-Copyright (c) 2026 Eric Pugh. All rights reserved, except for the permissions
-granted below.
+Copyright (c) 2026 Eric Pugh. All rights reserved except as granted below.
 
-"The Software" means Micro-wavetable: its source code, the plugin and
-application built from it, and its documentation. "Eric Pugh" is called "the
-Author".
+1. What you may do
+   You may download, run and use Micro-wavetable (the "Software") for free, for any
+   purpose, including making and releasing music and recordings with it. The
+   recordings are yours. No credit or payment is owed for them.
 
-1. USE, AND MAKING MUSIC WITH IT
-   You may run the Software for any purpose, free of charge, including
-   professional and commercial music production. Everything you make with it
-   (recordings, performances, presets, project files, exported wavetables) is
-   yours. You do not need to ask permission, pay anything, or give credit.
+   You may copy the Software and share it unchanged, free of charge, as long as this
+   licence file stays with it.
 
-2. COPYING AND SHARING
-   You may copy and share the Software, unmodified, free of charge, as long as
-   you include this licence and the copyright notice with every copy.
+   You may read the source code, and make changes for your own private use, as long
+   as you do not distribute those changes.
 
-3. MODIFYING
-   You may modify the Software for yourself, and you may share your modified
-   versions free of charge under this same licence, as long as you keep the
-   copyright notice and this licence, and clearly mark what you changed and
-   that it is not the Author's version.
+2. What you may not do without written permission from Eric Pugh
+   a. Sell, rent, license or otherwise charge for the Software, or for any copy,
+      modified version or derivative of it.
+   b. Distribute modified versions or derivative works of the Software, or include
+      the Software in a product or service that is sold or otherwise charged for.
+   c. Remove or alter this licence or the copyright notices.
 
-4. COMMERCIAL RIGHTS BELONG TO THE AUTHOR
-   Only the Author may make money from distributing or modifying the Software.
-   Without the Author's written permission, you may not:
-   a) sell, rent, license or otherwise charge for the Software or any modified
-      version of it, or charge for access to a copy of it;
-   b) include the Software or a modified version in a product, bundle,
-      subscription or service that is sold or charged for, or place it behind
-      a payment or sign-up;
-   c) earn advertising, sponsorship or other revenue from distributing the
-      Software or a modified version (taking donations for your own,
-      separate work is fine, but not as payment for the Software); or
-   d) offer modification, customisation or hosting of the Software as a paid
-      service.
-   Making and selling music or sound with the Software is not restricted by
-   this section; see section 1.
+   Only Eric Pugh may sell, distribute modified versions of, or otherwise make money
+   from the Software. Contributions sent to him for inclusion may be used under
+   these same terms.
 
-5. OTHER PEOPLE'S COMPONENTS
-   The Software uses components written by others, including the JUCE
-   framework, fonts, and 3D models, which have their own licences and credits.
-   This licence applies only to the Author's own work and does not change the
-   terms of those components. You are responsible for following them.
+3. Third-party components
+   The Software uses components that have their own licences (see README.md,
+   "Third-party components"), including JUCE, three.js, the Caveat, Silkscreen and
+   VT323 fonts, and some 3D models. This licence does not change those licences and
+   only covers the code and assets written by Eric Pugh.
 
-6. CONTRIBUTIONS
-   If you send the Author changes or other material for inclusion in the
-   Software, you give the Author a perpetual, worldwide, irrevocable,
-   royalty-free licence to use, modify and distribute it, including
-   commercially, and you confirm you have the right to do so.
+   JUCE: the plugin and standalone application are built with JUCE, which is not
+   included in this repository and is downloaded when you build. If you build the
+   plugin yourself you need your own JUCE licence, or you must comply with JUCE's
+   AGPLv3 option, and this licence cannot override either. The released builds of
+   the plugin are made by Eric Pugh under his own JUCE licence.
 
-7. ENDING OF THIS LICENCE
-   If you break this licence, your permissions under it end. They return if
-   you stop and put things right within 30 days of being told.
-
-8. NO WARRANTY
+4. No warranty
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-   IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-   NON-INFRINGEMENT. THE AUTHOR IS NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-   LIABILITY ARISING FROM THE SOFTWARE OR ITS USE, INCLUDING LOSS OF DATA OR
-   DAMAGE TO EQUIPMENT OR HEARING. Turn the volume down before you try a new
-   sound.
-
-9. OTHER LICENCES
-   The Author may offer the Software, or parts of it, to others under
-   different terms, including commercial ones.
+   IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A PARTICULAR
+   PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+   CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
