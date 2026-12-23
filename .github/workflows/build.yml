@@ -1,0 +1,52 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build VST3 and standalone
+        run: cmake --build build --config Release --target Microwave_VST3 Microwave_Standalone --parallel
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse build/Microwave_artefacts/Release/VST3/Microwave.vst3 dist/
+          Copy-Item build/Microwave_artefacts/Release/Standalone/Microwave.exe dist/
+          Copy-Item README.md dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Microwave-windows-vst3
+          path: dist
+
+  linux-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev \
+            libgl1-mesa-dev libfreetype-dev libfontconfig1-dev libcurl4-openssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev xvfb
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target Microwave_VST3 processor_test engine_test
+      - name: Engine matches the web page (JavaScript reference)
+        run: |
+          node tests/ref.js tools/microwave_web.html /tmp/ref bunny,castillo
+          ./build/engine_test /tmp/ref bunny castillo
+      - name: Processor test (MIDI, parameters, saved state)
+        run: ./build/processor_test_artefacts/Release/processor_test
+      - name: pluginval
+        run: |
+          curl -sL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pv.zip && chmod +x pluginval
+          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process build/Microwave_artefacts/Release/VST3/Microwave.vst3

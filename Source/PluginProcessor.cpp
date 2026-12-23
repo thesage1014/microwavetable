@@ -1,0 +1,298 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "BinaryData.h"
+
+using namespace juce;
+
+//==============================================================================
+AudioProcessorValueTreeState::ParameterLayout MicrowaveProcessor::createLayout()
+{
+    AudioProcessorValueTreeState::ParameterLayout l;
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "speed", 1 }, "Speed", NormalisableRange<float> (-1.f, 1.f, 0.f), 0.296f,
+        AudioParameterFloatAttributes().withLabel ("rev/s")
+            .withStringFromValueFunction ([] (float v, int) { const double s = speedOf (v), a = std::abs (s); return String (s < 0 ? "-" : "") + String (a, a < 1 ? 2 : 1) + "/S"; })
+            .withValueFromStringFunction ([] (const String& t) { const double s = t.getDoubleValue(); return (float) (s < 0 ? -1 : 1) * (float) std::cbrt (std::abs (s) / 5.0); })));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "volume", 1 }, "Volume", NormalisableRange<float> (0.f, 1.f), 0.7f,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100)) + "%"; })));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "distort", 1 }, "Distort", NormalisableRange<float> (0.f, 1.f), 0.25f,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100)) + "%"; })));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "legato", 1 }, "Legato", true));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "run", 1 }, "Turntable Running", true));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "restart", 1 }, "Restart Turntable On Note", false));
+    return l;
+}
+
+MicrowaveProcessor::MicrowaveProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
+      Thread ("Microwave scanner"),
+      apvts (*this, nullptr, "STATE", createLayout())
+{
+    pSpeed = apvts.getRawParameterValue ("speed");   pVol = apvts.getRawParameterValue ("volume");
+    pDist = apvts.getRawParameterValue ("distort");  pLegato = apvts.getRawParameterValue ("legato");
+    pRun = apvts.getRawParameterValue ("run");       pRestart = apvts.getRawParameterValue ("restart");
+    for (auto& r : retired) r.store (nullptr);
+
+    // the start object is the bunny, so a fresh instance makes sound before any window is opened
+    MeshInfo m;
+    m.raw.resize (BinaryData::bunny_rawSize / 4);
+    std::memcpy (m.raw.data(), BinaryData::bunny_raw, (size_t) BinaryData::bunny_rawSize);
+    startThread (Thread::Priority::background);
+    setMesh (std::move (m.raw), 'z', "BUNNY", "bunny");
+}
+
+MicrowaveProcessor::~MicrowaveProcessor()
+{
+    jobSerial++;                                    // cancels a build in progress
+    signalThreadShouldExit(); notify();
+    stopThread (4000);
+    if (auto* p = pending.exchange (nullptr)) delete p;
+    delete current;
+    collectRetired();
+}
+
+//==============================================================================
+// bank builder thread
+void MicrowaveProcessor::setMesh (std::vector<float> raw, char up, const String& name, const String& shape)
+{
+    {
+        const ScopedLock sl (meshLock);
+        mesh.raw = std::move (raw); mesh.up = up; mesh.name = name; mesh.shape = shape;
+    }
+    startBuild();
+    meshSerial++;
+}
+
+void MicrowaveProcessor::startBuild()
+{
+    {
+        const ScopedLock sl (jobLock);
+        { const ScopedLock sm (meshLock); jobRaw = mesh.raw; jobUp = mesh.up; }
+        jobSerial++;
+    }
+    scanProgress = 0.f; scanResult = 0;
+    notify();
+}
+
+void MicrowaveProcessor::run()
+{
+    int done = -1;
+    while (! threadShouldExit())
+    {
+        if (done == jobSerial.load()) { wait (-1); continue; }
+        std::vector<float> raw; char up; int serial;
+        { const ScopedLock sl (jobLock); raw = jobRaw; up = jobUp; serial = jobSerial.load(); }
+        done = serial;
+        if (raw.size() < 27) { scanProgress = -1.f; scanResult = 2; continue; }
+
+        auto m = mw::orient (raw.data(), (int) raw.size(), up);
+        auto cancelled = [&] (float p) { scanProgress = p; return ! threadShouldExit() && jobSerial.load() == serial; };
+        auto bank = mw::buildBank (m, cancelled);
+        if (threadShouldExit() || jobSerial.load() != serial) continue;          // a newer object has been chosen
+        collectRetired();
+        if (bank.empty()) { scanProgress = -1.f; scanResult = 2; continue; }      // the laser saw nothing
+        auto* b = new BankData { std::move (bank) };
+        if (auto* old = pending.exchange (b)) delete old;                          // never picked up: just replace it
+        scanProgress = -1.f; scanResult = 1;
+    }
+}
+
+void MicrowaveProcessor::retire (BankData* old)
+{
+    if (! old) return;
+    for (auto& r : retired)
+    {
+        BankData* expected = nullptr;
+        if (r.compare_exchange_strong (expected, old)) return;
+    }
+    // all slots full cannot happen in practice (the builder empties them before every build); leaking beats blocking the audio thread
+}
+
+void MicrowaveProcessor::collectRetired()
+{
+    for (auto& r : retired) if (auto* p = r.exchange (nullptr)) delete p;
+}
+
+//==============================================================================
+void MicrowaveProcessor::prepareToPlay (double sampleRate, int)
+{
+    sr = sampleRate;
+    auto v = std::make_unique<mw::Voice> (sampleRate);
+    if (current) v->setBank (current->d.data());
+    voice = std::move (v);
+    snapVel = true; held.clear(); publishHeld();
+}
+
+bool MicrowaveProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+{
+    const auto o = l.getMainOutputChannelSet();
+    return o == AudioChannelSet::stereo() || o == AudioChannelSet::mono();
+}
+
+void MicrowaveProcessor::pushCommand (const Command& c)
+{
+    const ScopedLock sl (fifoLock);
+    int s1, n1, s2, n2;
+    fifo.prepareToWrite (1, s1, n1, s2, n2);
+    if (n1 + n2 < 1) return;
+    fifoData[n1 > 0 ? s1 : s2] = c;
+    fifo.finishedWrite (1);
+}
+
+void MicrowaveProcessor::publishHeld()
+{
+    uint64_t lo = 0, hi = 0;
+    for (auto& h : held) { if (h.midi < 64) lo |= 1ull << h.midi; else if (h.midi < 128) hi |= 1ull << (h.midi - 64); }
+    heldLo.store (lo); heldHi.store (hi);
+    topNote.store (held.empty() ? -1 : held.back().midi);
+}
+
+void MicrowaveProcessor::playTop (bool forceRetrig)
+{
+    if (held.empty()) { voice->gateOff(); return; }
+    const bool legato = pLegato->load() > 0.5f;
+    const double f = 440.0 * std::pow (2.0, (held.back().midi - 69) / 12.0);
+    voice->noteOn (f, legato ? 0.07 : 0.0, forceRetrig || ! legato);
+}
+
+void MicrowaveProcessor::noteOn (int id, int midi)
+{
+    for (size_t i = 0; i < held.size(); ++i) if (held[i].id == id) { held.erase (held.begin() + (long) i); break; }
+    const bool wasEmpty = held.empty();
+    if (held.size() >= 32) held.erase (held.begin());
+    held.push_back ({ id, midi });
+    if (wasEmpty && pRestart->load() > 0.5f) voice->chaseTo (0.0);       // every note starts the sweep from the same place
+    playTop (wasEmpty);
+    publishHeld();
+}
+
+void MicrowaveProcessor::noteOff (int id)
+{
+    for (size_t i = 0; i < held.size(); ++i)
+    {
+        if (held[i].id != id) continue;
+        const bool wasTop = i == held.size() - 1;
+        held.erase (held.begin() + (long) i);
+        if (held.empty()) voice->gateOff(); else if (wasTop) playTop (false);
+        break;
+    }
+    publishHeld();
+}
+
+void MicrowaveProcessor::handleCommand (const Command& c)
+{
+    switch (c.type)
+    {
+        case Command::NoteOn:  noteOn (c.id, c.midi); break;
+        case Command::NoteOff: noteOff (c.id); break;
+        case Command::AllOff:  held.clear(); voice->gateOff(); publishHeld(); break;
+        case Command::Phase:   voice->chaseTo (c.a); break;
+        case Command::Grab:    grabbed = true; vel = 0; coasting = false; voice->setRun (false); voice->chaseTo (c.a); break;
+        case Command::Release: grabbed = false; vel = c.a; coasting = true; tau = 0.9; break;       // let go while moving = a flick
+    }
+}
+
+void MicrowaveProcessor::renderSegment (float* out, int n)
+{
+    const float sp = pSpeed->load(), rn = pRun->load();
+    if (sp != lastSpeed) { lastSpeed = sp; if (! snapVel) { coasting = true; tau = 0.12; } }       // slider moves ease in
+    if (rn != lastRun)   { lastRun = rn;   if (! snapVel) { coasting = true; tau = 0.3; } }        // start and stop spin up and brake
+    const double target = rn > 0.5f ? speedOf (sp) : 0.0, dt = n / sr;
+    if (snapVel) { vel = target; coasting = false; snapVel = false; }
+    if (! grabbed)
+    {
+        if (coasting)
+        {
+            vel += (target - vel) * (1 - std::exp (-dt / tau));
+            if (std::abs (vel - target) < 0.004 + 0.01 * std::abs (target)) { vel = target; coasting = false; }
+        }
+        else vel = target;
+        voice->setSpeed (vel); voice->setRun (vel != 0);
+    }
+    voice->setVolume (pVol->load()); voice->setDistortion (pDist->load());
+    voice->render (out, n);
+}
+
+void MicrowaveProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
+{
+    ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    buffer.clear();
+    if (! voice) return;
+
+    if (auto* p = pending.exchange (nullptr))                    // a freshly built bank is swapped in between blocks
+    {
+        auto* old = current; current = p; voice->setBank (p->d.data()); retire (old);
+    }
+    {
+        int s1, n1, s2, n2;
+        fifo.prepareToRead (fifo.getNumReady(), s1, n1, s2, n2);
+        for (int i = 0; i < n1; ++i) handleCommand (fifoData[s1 + i]);
+        for (int i = 0; i < n2; ++i) handleCommand (fifoData[s2 + i]);
+        fifo.finishedRead (n1 + n2);
+    }
+
+    float* out = buffer.getWritePointer (0);
+    int pos = 0;
+    for (const auto meta : midi)
+    {
+        const int t = jlimit (0, n, meta.samplePosition);
+        if (t > pos) { renderSegment (out + pos, t - pos); pos = t; }
+        const auto m = meta.getMessage();
+        if (m.isNoteOn())                  noteOn (1000 + m.getNoteNumber(), m.getNoteNumber());
+        else if (m.isNoteOff())            noteOff (1000 + m.getNoteNumber());
+        else if (m.isAllNotesOff() || m.isAllSoundOff()) handleCommand ({ Command::AllOff });
+    }
+    if (pos < n) renderSegment (out + pos, n - pos);
+    for (int c = 1; c < buffer.getNumChannels(); ++c) buffer.copyFrom (c, 0, out, n);
+
+    uiSpin.store (voice->getSpin()); uiVel.store (grabbed ? 0.0 : vel);
+}
+
+//==============================================================================
+AudioProcessorEditor* MicrowaveProcessor::createEditor() { return new MicrowaveEditor (*this); }
+
+// Saved state: parameters, then the object itself (so a song reopens with the same sound), then the turntable angle.
+static constexpr int kStateMagic = 0x4d577331;     // 'MWs1'
+
+void MicrowaveProcessor::getStateInformation (MemoryBlock& dest)
+{
+    MemoryOutputStream out (dest, false);
+    out.writeInt (kStateMagic);
+    std::unique_ptr<XmlElement> xml (apvts.copyState().createXml());
+    out.writeString (xml ? xml->toString (XmlElement::TextFormat().singleLine()) : String());
+    const auto m = getMesh();
+    out.writeString (m.name); out.writeString (m.shape); out.writeByte (m.up);
+    out.writeFloat ((float) uiSpin.load());
+    MemoryBlock packed;
+    {
+        MemoryOutputStream po (packed, false);
+        GZIPCompressorOutputStream gz (po, 6);
+        gz.write (m.raw.data(), m.raw.size() * sizeof (float));
+    }
+    out.writeInt ((int) m.raw.size());
+    out.writeInt ((int) packed.getSize());
+    out.write (packed.getData(), packed.getSize());
+}
+
+void MicrowaveProcessor::setStateInformation (const void* data, int size)
+{
+    MemoryInputStream in (data, (size_t) size, false);
+    if (size < 8 || in.readInt() != kStateMagic) return;
+    const auto xmlText = in.readString();
+    if (auto xml = parseXML (xmlText)) if (xml->hasTagName (apvts.state.getType())) apvts.replaceState (ValueTree::fromXml (*xml));
+    MeshInfo m;
+    m.name = in.readString(); m.shape = in.readString(); m.up = (char) in.readByte();
+    in.readFloat();
+    const int numFloats = in.readInt(), packedSize = in.readInt();
+    if (in.isExhausted() || numFloats < 27 || numFloats > 60000000 || packedSize <= 0 || (int64) packedSize > in.getNumBytesRemaining()) return;
+    MemoryBlock packed; in.readIntoMemoryBlock (packed, (ssize_t) packedSize);
+    MemoryInputStream pin (packed, false);
+    GZIPDecompressorInputStream gz (&pin, false, GZIPDecompressorInputStream::gzipFormat);
+    m.raw.resize ((size_t) numFloats);
+    if (gz.read (m.raw.data(), numFloats * (int) sizeof (float)) != numFloats * (int) sizeof (float)) return;
+    if (m.up != 'x' && m.up != 'y') m.up = 'z';
+    setMesh (std::move (m.raw), m.up, m.name, m.shape);
+    snapVel = true;                                                  // a loaded song starts at its saved speed, not easing from the old one
+}
+
+AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MicrowaveProcessor(); }
