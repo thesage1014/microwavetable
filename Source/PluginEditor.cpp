@@ -3,20 +3,70 @@
 
 using namespace juce;
 
+#if JUCE_WINDOWS || defined (MW_CHECK_WIN)
+// Windows web view (Edge WebView2) starts its browser process when the first view opens and shuts it down when the last one
+// closes. A host destroys the plugin window whenever you switch away from it, so every return paid for a cold start. This keeps one
+// tiny blank view alive, off screen, for ten minutes after the last window use, so the browser process stays warm and the page
+// itself comes back much faster. (The page cannot be kept: the view is bound to the window it was made in.)
+namespace
+{
+    WebBrowserComponent::Options::WinWebView2 webView2Options()
+    {
+        return WebBrowserComponent::Options::WinWebView2{}
+            .withUserDataFolder (File::getSpecialLocation (File::tempDirectory).getChildFile ("MicroWavetableWebView"))
+            .withStatusBarDisabled().withBuiltInErrorPageDisabled();
+    }
+
+    struct WarmWebView : private Timer
+    {
+        void touch()
+        {
+            if (host == nullptr)
+            {
+                using Opt = WebBrowserComponent::Options;
+                host = std::make_unique<Component>();
+                view = std::make_unique<WebBrowserComponent> (Opt{}.withBackend (Opt::Backend::webview2).withWinWebView2Options (webView2Options()));
+                host->setSize (64, 64);
+                host->addAndMakeVisible (*view);
+                view->setBounds (0, 0, 64, 64);
+                host->addToDesktop (ComponentPeer::windowIsTemporary | ComponentPeer::windowIgnoresMouseClicks | ComponentPeer::windowIgnoresKeyPresses);
+                host->setTopLeftPosition (-32000, -32000);
+                host->setVisible (true);
+                view->goToURL ("about:blank");
+            }
+            startTimer (10 * 60 * 1000);
+        }
+        ~WarmWebView() override { stopTimer(); view.reset(); host.reset(); }
+    private:
+        void timerCallback() override { stopTimer(); view.reset(); host.reset(); }
+        std::unique_ptr<Component> host;
+        std::unique_ptr<WebBrowserComponent> view;
+    };
+
+    std::shared_ptr<WarmWebView> getWarmWebView()
+    {
+        static std::weak_ptr<WarmWebView> shared;
+        auto p = shared.lock();
+        if (p == nullptr) { p = std::make_shared<WarmWebView>(); shared = p; }
+        return p;
+    }
+}
+#endif
+
 MicrowaveEditor::MicrowaveEditor (MicrowaveProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
+   #if JUCE_WINDOWS || defined (MW_CHECK_WIN)
+    { auto warm = getWarmWebView(); warm->touch(); proc.keepWarm = warm; }
+   #endif
     using Opt = WebBrowserComponent::Options;
     Opt opts = Opt{}
         .withNativeIntegrationEnabled()
         .withKeepPageLoadedWhenBrowserIsHidden()
         .withResourceProvider ([this] (const String& path) { return provide (path); })
         .withEventListener ("mw", [this] (const var& v) { onMessage (v); });
-   #if JUCE_WINDOWS
+   #if JUCE_WINDOWS || defined (MW_CHECK_WIN)
     opts = opts.withBackend (Opt::Backend::webview2)
-               .withWinWebView2Options (Opt::WinWebView2{}
-                   .withUserDataFolder (File::getSpecialLocation (File::tempDirectory).getChildFile ("MicrowaveSynthWebView"))
-                   .withStatusBarDisabled()
-                   .withBuiltInErrorPageDisabled());
+               .withWinWebView2Options (webView2Options());
    #endif
     web = std::make_unique<WebBrowserComponent> (opts);
     addAndMakeVisible (*web);
@@ -141,6 +191,7 @@ void MicrowaveEditor::onMessage (const var& v)
         proc.pushCommand ({ (bool) v["on"] ? C::NoteOn : C::NoteOff, (int) v["id"], (int) v["midi"], 0.0 });
     }
     else if (t == "open")    openFile();
+    else if (t == "export")  exportWavetable();
     else if (t == "phase")   proc.pushCommand ({ C::Phase, 0, 0, (double) v["v"] });
     else if (t == "grab")    { grabbing = true;  proc.pushCommand ({ C::Grab, 0, 0, (double) v["v"] }); }
     else if (t == "release") { grabbing = false; proc.pushCommand ({ C::Release, 0, 0, (double) v["vel"] }); }
@@ -171,4 +222,29 @@ void MicrowaveEditor::loadFile (const File& f)
     DynamicObject::Ptr o = new DynamicObject();
     o->setProperty ("t", "error"); o->setProperty ("msg", String (err ? err : "CANNOT READ FILE"));
     emit (o);
+}
+
+// One cycle per frame, in turntable order, as a standard wavetable WAV that Serum, Vital, Surge and others can load.
+void MicrowaveEditor::exportWavetable()
+{
+    auto fail = [this] (const char* msg) { DynamicObject::Ptr o = new DynamicObject(); o->setProperty ("t", "error"); o->setProperty ("msg", String (msg)); emit (o); };
+    auto table = std::make_shared<std::vector<float>>();
+    if (! proc.getExportTable (*table)) { fail (proc.scanResult.load() == 2 ? "NO LINE TO EXPORT" : "STILL SCANNING"); return; }
+
+    const auto name = proc.getMesh().name;
+    const auto start = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (File::createLegalFileName (name.toLowerCase().replaceCharacter (' ', '_')) + ".wav");
+    chooser = std::make_shared<FileChooser> ("Export wavetable", start, "*.wav");
+    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
+        [safe = Component::SafePointer<MicrowaveEditor> (this), table, name] (const FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (safe == nullptr || file == File()) return;
+            file = file.withFileExtension ("wav");
+            const auto wav = mw::makeWavetableWav (table->data(), mw::FRAMES, mw::TABLE_SIZE, 44100, name.toStdString());
+            const bool ok = file.replaceWithData (wav.data(), wav.size());
+            DynamicObject::Ptr o = new DynamicObject();
+            if (ok) { o->setProperty ("t", "exported"); o->setProperty ("file", file.getFileName()); }
+            else    { o->setProperty ("t", "error");    o->setProperty ("msg", "CANNOT WRITE FILE"); }
+            safe->emit (o);
+        });
 }

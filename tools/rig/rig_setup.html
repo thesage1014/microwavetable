@@ -1,0 +1,66 @@
+<section class="pantry" id="pantry" aria-label="Scanner setup" inert>
+  <div class="pin">
+    <div class="pbar"><button class="note" id="noteBack" type="button" aria-label="Back to the microwave"><svg viewBox="0 0 40 18" aria-hidden="true" style="transform:scaleX(-1)"><path d="M3 10 C10 5 20 14 33 8"/><path d="M26 2.5 L34 8 L27 14.5"/></svg><span>Back to microwave</span></button></div>
+    <div class="cupw"><div class="opendoor" aria-hidden="true"></div>
+      <div class="cupboard">
+        <div class="ctop"><span>SCANNER SETUP</span><span id="setupStat">NO SOURCE</span></div>
+        <div class="rg">
+          <div class="rg-l">
+            <div class="pv"><canvas id="pv" width="640" height="480" aria-label="Scanner video with detected laser line"></canvas><div class="pvmsg" id="pvMsg">NO VIDEO SOURCE</div>
+              <div class="cropbox" id="cropBox" tabindex="0" role="group" aria-label="Scan area. Drag to move it, drag the handles to resize it. Arrow keys move it, shift and arrow keys resize it.">
+                <i class="ch" data-h="nw"></i><i class="ch" data-h="n"></i><i class="ch" data-h="ne"></i><i class="ch" data-h="e"></i>
+                <i class="ch" data-h="se"></i><i class="ch" data-h="s"></i><i class="ch" data-h="sw"></i><i class="ch" data-h="w"></i>
+              </div></div>
+            <canvas class="plot" id="pvWave" width="640" height="150" aria-label="Waveform made from the line"></canvas>
+            <canvas class="plot" id="pvSpec" width="640" height="70" aria-label="Harmonics"></canvas>
+            <div class="rd" id="readout">WAITING FOR A LINE</div>
+          </div>
+          <div class="rg-r">
+            <fieldset class="grp"><legend>VIDEO SOURCE</legend>
+              <div class="seg" role="group" aria-label="Kind of video source">
+                <button class="mbtn led" id="kCam" type="button" aria-pressed="true">WEBCAM</button>
+                <button class="mbtn led" id="kUrl" type="button" aria-pressed="false">STREAM URL</button>
+                <button class="mbtn led" id="kFile" type="button" aria-pressed="false">VIDEO FILE</button>
+              </div>
+              <div class="src" id="srcCam">
+                <div class="pick three"><select class="sel" id="camSel" aria-label="Camera device" hidden></select><button class="mbtn" id="btnCam" type="button">START CAMERA</button></div>
+              </div>
+              <div class="src" id="srcUrl" hidden>
+                <div class="pick"><input class="sel" type="url" id="urlIn" placeholder="http://192.168.1.50:8080/?action=stream" spellcheck="false" autocomplete="off" aria-label="MJPEG stream address"><button class="mbtn" id="btnUrl" type="button">CONNECT</button></div>
+                <p class="hint">An MJPEG stream address, such as <code>http://192.168.1.50:8080/feed</code>. The camera server must send the header <code>Access-Control-Allow-Origin: *</code>, or the browser will not let this page read the picture.</p>
+              </div>
+              <div class="src" id="srcFile" hidden>
+                <div class="pick"><span class="sel" id="fileName" style="opacity:.8">NO FILE</span><button class="mbtn" id="btnFile" type="button">OPEN VIDEO</button></div>
+                <div class="pick"><span class="hint">You can also drop a video onto the page.</span><button class="mbtn" id="btnPause" type="button" hidden>PAUSE</button></div>
+              </div>
+              <input type="file" id="videoFile" accept="video/*" hidden>
+              <p class="hint msg" id="srcMsg" aria-live="polite"></p>
+            </fieldset>
+            <fieldset class="grp"><legend>LINE DETECTION</legend>
+              <div class="pick"><span class="hint" id="cropInfo">SCANNING THE WHOLE PICTURE</span><button class="mbtn" id="btnCrop" type="button" title="Scan the whole picture again">RESET CROP</button></div>
+              <p class="hint">Drag the box on the picture to choose where to look for the line, or drag on the picture to draw a new one.</p>
+              <div class="sctl"><label for="selDir">LINE RUNS</label><select class="sel" id="selDir"><option value="h">LEFT TO RIGHT</option><option value="v">TOP TO BOTTOM</option></select></div>
+              <div class="sctl"><label for="selChan">COLOR</label><select class="sel" id="selChan"><option value="g">GREEN</option><option value="green">GREEN MINUS RED, BLUE</option><option value="max">BRIGHTEST CHANNEL</option><option value="r">RED</option><option value="b">BLUE</option></select></div>
+              <div class="faders">
+                <div class="fctl"><label for="rThresh">BRIGHTNESS FLOOR</label><output id="oThresh" for="rThresh">60</output>
+                  <input class="fader" type="range" id="rThresh" min="5" max="250" step="1" value="60"></div>
+                <div class="fctl"><label for="rWin">SEARCH WINDOW</label><output id="oWin" for="rWin">14 PX</output>
+                  <input class="fader" type="range" id="rWin" min="2" max="40" step="1" value="14"></div>
+                <div class="fctl"><label for="rMin">MINIMUM LENGTH</label><output id="oMin" for="rMin">40 PX</output>
+                  <input class="fader" type="range" id="rMin" min="10" max="300" step="1" value="40"></div>
+              </div>
+            </fieldset>
+            <fieldset class="grp"><legend>WAVETABLE</legend>
+              <div class="sctl"><label for="selSeam">LOOP SEAM</label><select class="sel" id="selSeam"><option value="mirrorinv">MIRROR, 2ND HALF FLIPPED</option><option value="mirror">MIRROR</option><option value="ramp">REMOVE RAMP</option><option value="none">NONE, RAW AND BUZZY</option></select></div>
+              <div class="sctl"><label for="selLevel">LOUDNESS</label><select class="sel" id="selLevel"><option value="rms">MATCH RMS</option><option value="peak">MATCH PEAK</option></select></div>
+              <div class="faders">
+                <div class="fctl"><label for="rHarm">MAX HARMONICS</label><output id="oHarm" for="rHarm">256</output>
+                  <input class="fader" type="range" id="rHarm" min="4" max="256" step="1" value="256"></div>
+              </div>
+            </fieldset>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

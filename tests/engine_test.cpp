@@ -37,6 +37,21 @@ int main (int argc, char** argv)
         std::printf ("%s: voice max diff %.2e, error rms %.2e vs signal rms %.3f\n", name.c_str(), vmax, std::sqrt (vss / out.size()), std::sqrt (rss / out.size()));
         if (maxd > 2e-3 || vmax > 2e-3) { std::printf ("  TOO FAR APART\n"); ++bad; }
 
+        // wavetable export file: header fields and samples read back
+        {
+            std::vector<float> table ((size_t) mw::FRAMES * mw::TABLE_SIZE);
+            for (int f = 0; f < mw::FRAMES; ++f) std::memcpy (&table[(size_t) f * mw::TABLE_SIZE], &bank[(size_t) f * mw::LEVELS * mw::TABLE_SIZE], sizeof (float) * mw::TABLE_SIZE);
+            auto wav = mw::makeWavetableWav (table.data(), mw::FRAMES, mw::TABLE_SIZE, 44100, "BUNNY");
+            auto rd32 = [&] (size_t at) { return (uint32_t) wav[at] | (uint32_t) wav[at + 1] << 8 | (uint32_t) wav[at + 2] << 16 | (uint32_t) wav[at + 3] << 24; };
+            bool good = std::memcmp (&wav[0], "RIFF", 4) == 0 && rd32 (4) == wav.size() - 8 && std::memcmp (&wav[8], "WAVE", 4) == 0 && std::memcmp (&wav[12], "fmt ", 4) == 0 && wav[20] == 3;
+            size_t at = 12; bool sawClm = false, sawData = false; size_t dataAt = 0, dataLen = 0;
+            while (at + 8 <= wav.size()) { uint32_t len = rd32 (at + 4); if (! std::memcmp (&wav[at], "clm ", 4)) sawClm = std::string ((char*) &wav[at + 8], 9) == "<!>2048 1";
+                if (! std::memcmp (&wav[at], "data", 4)) { sawData = true; dataAt = at + 8; dataLen = len; } at += 8 + len; }
+            good = good && sawClm && sawData && dataLen == (size_t) mw::FRAMES * mw::TABLE_SIZE * 4 && at == wav.size() && std::memcmp (&wav[dataAt + 4 * 2048 * 10], &table[2048 * 10], 4) == 0;
+            std::printf ("%s: wavetable wav %zu bytes, header %s\n", name.c_str(), wav.size(), good ? "ok" : "BAD"); if (! good) ++bad;
+            std::ofstream("/tmp/test_wavetable_" + name + ".wav", std::ios::binary).write ((const char*) wav.data(), (std::streamsize) wav.size());
+        }
+
         // speed: 5 s of audio at the worst case (note high, full distortion)
         mw::Voice w (48000); w.setBank (bank.data()); w.setSpeed (3); w.setVolume (0.7); w.setDistortion (1); w.noteOn (880, 0, true);
         std::vector<float> buf (512); auto t1 = std::chrono::steady_clock::now();

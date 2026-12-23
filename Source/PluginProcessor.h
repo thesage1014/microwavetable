@@ -19,7 +19,7 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Microwave"; }
+    const juce::String getName() const override { return "Micro-wavetable"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -41,6 +41,7 @@ public:
     }
 
     juce::AudioProcessorValueTreeState apvts;
+    std::shared_ptr<void> keepWarm;                 // editor's helper that keeps the system web view warm between window openings (message thread)
 
     // ---- the editor's side of things (message thread) ----
     struct MeshInfo { std::vector<float> raw; char up = 'z'; juce::String name = "BUNNY", shape = "bunny"; };
@@ -57,6 +58,9 @@ public:
     std::atomic<float> scanProgress { -1.f };      // -1 idle, 0..1 building
     std::atomic<int> scanResult { 0 };             // 0 none yet, 1 ok, 2 laser saw nothing
     std::atomic<int> meshSerial { 0 };             // bumps whenever a new object is loaded (including from saved state)
+
+    // The scanned wavetable as one cycle per frame (FRAMES x TABLE_SIZE samples), for exporting. False while a scan is running.
+    bool getExportTable (std::vector<float>& out) const;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
@@ -93,6 +97,8 @@ private:
     std::atomic<float> *pSpeed, *pVol, *pDist, *pLegato, *pRun, *pRestart;
 
     // mesh + builder
+    mutable juce::CriticalSection exportLock;
+    std::vector<float> exportTable;
     juce::CriticalSection meshLock;
     MeshInfo mesh;
     juce::CriticalSection jobLock;

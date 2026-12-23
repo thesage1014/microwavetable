@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 # Windows: link the C++ runtime into the plugin so it runs without the Visual C++ redistributable installed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-project(MicrowaveSynth VERSION 0.1.0 LANGUAGES C CXX)
+project(MicroWavetable VERSION 0.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -16,14 +16,15 @@ else()
 endif()
 
 # The web page that is the plugin's face, compiled into the binary.
-juce_add_binary_data(MicrowaveUI SOURCES ui/index.html ui/three.min.js ui/bunny.raw)
-set_target_properties(MicrowaveUI PROPERTIES POSITION_INDEPENDENT_CODE ON)
+juce_add_binary_data(MicroWavetableUI SOURCES ui/index.html ui/three.min.js ui/bunny.raw)
+set_target_properties(MicroWavetableUI PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-juce_add_plugin(Microwave
-  COMPANY_NAME "Microwave"
-  PLUGIN_MANUFACTURER_CODE Mwsy
-  PLUGIN_CODE Mwv1
-  PRODUCT_NAME "Microwave"
+juce_add_plugin(MicroWavetable
+  COMPANY_NAME "Eric Pugh"
+  BUNDLE_ID com.ericpugh.microwavetable
+  PLUGIN_MANUFACTURER_CODE Epgh
+  PLUGIN_CODE Mwt1
+  PRODUCT_NAME "Micro-wavetable"
   FORMATS VST3 Standalone
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
@@ -33,19 +34,19 @@ juce_add_plugin(Microwave
   VST3_CATEGORIES Instrument Synth
   COPY_PLUGIN_AFTER_BUILD FALSE)
 
-target_sources(Microwave PRIVATE
+target_sources(MicroWavetable PRIVATE
   Source/PluginProcessor.cpp
   Source/PluginEditor.cpp)
 
-target_compile_definitions(Microwave PUBLIC
+target_compile_definitions(MicroWavetable PUBLIC
   JUCE_WEB_BROWSER=1
   JUCE_USE_CURL=0
   JUCE_VST3_CAN_REPLACE_VST2=0
   JUCE_DISPLAY_SPLASH_SCREEN=0
   JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1)
 
-target_link_libraries(Microwave PRIVATE
-  MicrowaveUI
+target_link_libraries(MicroWavetable PRIVATE
+  MicroWavetableUI
   juce::juce_audio_utils
   juce::juce_gui_extra
   PUBLIC
@@ -61,7 +62,7 @@ set_target_properties(processor_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_sources(processor_test PRIVATE tests/processor_test.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_include_directories(processor_test PRIVATE Source)
 target_compile_definitions(processor_test PRIVATE JUCE_WEB_BROWSER=1 JUCE_USE_CURL=0 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_STANDALONE_APPLICATION=1)
-target_link_libraries(processor_test PRIVATE MicrowaveUI juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)
+target_link_libraries(processor_test PRIVATE MicroWavetableUI juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)
 
 # Window test (needs a display, e.g. xvfb): opens the real editor with the real web view, plays a note, takes a screenshot.
 juce_add_gui_app(editor_test PRODUCT_NAME "editor_test" NEEDS_WEB_BROWSER TRUE)
@@ -69,4 +70,4 @@ set_target_properties(editor_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_sources(editor_test PRIVATE tests/editor_test.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_include_directories(editor_test PRIVATE Source)
 target_compile_definitions(editor_test PRIVATE JUCE_WEB_BROWSER=1 JUCE_USE_CURL=0 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_MODAL_LOOPS_PERMITTED=1)
-target_link_libraries(editor_test PRIVATE MicrowaveUI juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)
+target_link_libraries(editor_test PRIVATE MicroWavetableUI juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)

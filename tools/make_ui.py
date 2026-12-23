@@ -25,6 +25,8 @@ def between(start, end, new):
     if b < 0: sys.exit('patch failed: end not found: ' + end[:100])
     src = src[:a] + new + src[b:]
 
+rep('<title>Microwave synth</title>', '<title>Micro-wavetable</title>')
+
 # ---- offline fonts and three.js
 def face(family, weight, f):
     b = base64.b64encode((fontdir / f).read_bytes()).decode()
@@ -38,6 +40,12 @@ between('<link rel="preconnect" href="https://fonts.googleapis.com">', '\n', '')
 rep('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n', '')
 rep('<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet">', fonts)
 rep('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'three.min.js')
+
+# ---- EXPORT button: three buttons across the top row of the pad
+rep('.pad{display:grid;grid-template-columns:1fr 1fr;gap:1.1cqw}',
+    '.pad{display:grid;grid-template-columns:repeat(6,1fr);gap:1.1cqw}.pad .mbtn:not(.wide){grid-column:span 2;padding-left:0;padding-right:0;letter-spacing:.02em;font-size:max(8px,1.1cqw)}')
+rep('<button class="mbtn" id="btnUp" type="button" title="Which axis of the STL points up">UP: Z</button>',
+    '<button class="mbtn" id="btnUp" type="button" title="Which axis of the STL points up">UP: Z</button>\n            <button class="mbtn" id="btnExport" type="button" title="Save the wavetable as a .wav for Serum, Vital, Surge and others">EXPORT</button>')
 
 # ---- state that no longer exists on this side
 rep("let vel = 0, coasting = false, tau = 0.9, sentVel = NaN, syncAfter = 0;   // turntable speed in revolutions per second (signed), and how it eases",
@@ -91,6 +99,7 @@ between('  /* ----- scanning a model into a bank of tables, one per turntable an
 ''')
 rep("raw = parsed; up = 'z'; $('btnUp').textContent = 'UP: Z'; setTaken(null);", "raw = parsed; up = 'z'; shapeId = ''; $('btnUp').textContent = 'UP: Z'; setTaken(null);")
 rep("      await applyMesh();\n    } catch", "      applyMesh();\n    } catch")
+rep("  $('btnUp').addEventListener('click', () => {", "  $('btnExport').addEventListener('click', () => bridge.send({ t: 'export' }));\n  $('btnUp').addEventListener('click', () => {")
 rep("$('btnOpen').addEventListener('click', () => $('stlFile').click());",
     "$('btnOpen').addEventListener('click', () => { if (bridge.live) bridge.send({ t: 'open' }); else $('stlFile').click(); });   // the plugin shows its own file dialog")
 
@@ -186,12 +195,31 @@ rep("    coasting = true; tau = 0.9; sentVel = NaN; syncAfter = performance.now(
     "    syncAfter = performance.now() + 150;\n    grab = null; win.classList.remove('grabbing');\n    bridge.send({ t: 'phase', v: state.phase }); bridge.send({ t: 'release', vel }); refreshInfo();   // the plugin carries a flick on, and eases it back to the set speed")
 rep("syncAfter = performance.now() + 400;\n    engine.send({ phase: state.phase }); showAngle();", "syncAfter = performance.now() + 150;\n    bridge.send({ t: 'phase', v: state.phase }); showAngle();")
 
+# ---- lighter work while the turntable is held (reading layout on every mouse move, and rewriting the live-region text every frame, are slow in embedded web views)
+rep("grab = { x: e.clientX, phase: state.phase, id: e.pointerId, hist: [] };", "grab = { x: e.clientX, phase: state.phase, id: e.pointerId, hist: [], w: win.getBoundingClientRect().width * 1.25 };")
+rep("const tot = (e.clientX - grab.x) / (win.getBoundingClientRect().width * 1.25), t = performance.now();", "const tot = (e.clientX - grab.x) / grab.w, t = performance.now();")
+rep("""    const deg = Math.round(state.phase * 360) % 360;
+    win.setAttribute('aria-valuenow', String(deg));
+    setLcd(modelName, 'TURNTABLE ' + deg + ' DEG');""", """    const deg = Math.round(state.phase * 360) % 360;
+    if (deg === lastDeg) return;
+    lastDeg = deg; setLcd(modelName, 'TURNTABLE ' + deg + ' DEG');""")
+rep("  function showAngle() {", "  let lastDeg = -1;\n  function showAngle() {")
+rep("    grab = null; win.classList.remove('grabbing');", "    win.setAttribute('aria-valuenow', String(Math.round(state.phase * 360) % 360)); lastDeg = -1;\n    grab = null; win.classList.remove('grabbing');")
+
 # ---- picking a shape from the cupboard
 rep("raw = Float32Array.from(o.make()); up = 'z'; $('btnUp').textContent = 'UP: Z';\n      modelName = o.name; setTaken(o.id); applyMesh();",
     "raw = Float32Array.from(o.make()); up = 'z'; $('btnUp').textContent = 'UP: Z';\n      modelName = o.name; shapeId = o.id; setTaken(o.id); applyMesh();")
 
 # ---- main loop
-rep("      engine.send({ phase: state.phase }); showAngle();\n    }\n    if (!grab) {", "      bridge.send({ t: 'phase', v: state.phase }); showAngle();\n    }\n    if (!grab) {")
+rep("""      state.phase = wrap1(state.phase + err * (1 - Math.exp(-dt / 0.035)));
+      engine.send({ phase: state.phase }); showAngle();
+    }
+    if (!grab) {""", """      if (Math.abs(err) > 1e-5) {                                  // nothing to say once the turntable has caught up with the hand
+        state.phase = wrap1(state.phase + err * (1 - Math.exp(-dt / 0.035)));
+        bridge.send({ t: 'phase', v: state.phase }); showAngle();
+      }
+    }
+    if (!grab) {""")
 between("      const target = state.running ? state.speed : 0;", "    if (mesh) {\n      const phi", '''      if (nat && now > syncAfter) {                                // the plugin is the clock: follow where its turntable really is
         vel = nat.vel;
         const est = nat.spin + nat.vel * (now - nat.at) / 1000;
@@ -220,7 +248,8 @@ between("  window.__microwave = {", "})();\n</script>\n</body>", '''  if (JB) {
         setTaken(slots.has(shapeId) ? shapeId : null); showMesh();
         state.phase = wrap1(m.spin); syncAfter = 0;
         scanning = false; refreshInfo();
-      } else if (m.t === 'error') { scanning = false; setLcd('ERROR', String(m.msg).toUpperCase()); }
+      } else if (m.t === 'error') { scanning = false; setLcd('ERROR', String(m.msg).toUpperCase()); setTimeout(() => { if (!scanning) refreshInfo(); }, 3000); }
+      else if (m.t === 'exported') { setLcd('SAVED', String(m.file).toUpperCase().slice(0, 22)); setTimeout(() => { if (!scanning) refreshInfo(); }, 3000); }
     });
     bridge.send({ t: 'ready' });
   } else setLcd(modelName, 'OPEN IN THE PLUGIN');

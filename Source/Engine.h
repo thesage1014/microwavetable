@@ -41,6 +41,10 @@ struct Mesh
 // Read a binary or ASCII STL into 9 floats per triangle. Returns false and sets err on a bad file.
 bool parseSTL (const uint8_t* data, size_t size, std::vector<float>& out, const char*& err);
 
+// A wavetable file: mono 32-bit float WAV, one 2048-sample cycle per frame, with the "clm " chunk that Serum, Surge and
+// Vital read to learn the frame size. frames points at numFrames * frameSize samples.
+std::vector<uint8_t> makeWavetableWav (const float* frames, int numFrames, int frameSize, int sampleRate, const std::string& name);
+
 // Stand the object on the turntable: chosen axis up ('x','y' or 'z'), centred on the spin axis, scaled to fit a unit size.
 Mesh orient (const float* raw, int numFloats, char up);
 
@@ -208,6 +212,26 @@ inline bool parseSTL (const uint8_t* d, size_t size, std::vector<float>& out, co
     }
     if (out.size() < 9 || out.size() % 9) { err = out.empty() ? "EMPTY MESH" : "DAMAGED STL"; out.clear(); return false; }
     return true;
+}
+
+inline std::vector<uint8_t> makeWavetableWav (const float* frames, int numFrames, int frameSize, int sampleRate, const std::string& name)
+{
+    std::vector<uint8_t> w;
+    auto u32 = [&] (uint32_t v) { for (int i = 0; i < 4; ++i) w.push_back ((uint8_t) (v >> (8 * i))); };
+    auto u16 = [&] (uint16_t v) { w.push_back ((uint8_t) v); w.push_back ((uint8_t) (v >> 8)); };
+    auto tag = [&] (const char* t) { for (int i = 0; i < 4; ++i) w.push_back ((uint8_t) t[i]); };
+    std::string clm = "<!>" + std::to_string (frameSize) + " 10000000 " + name;
+    for (auto& c : clm) if ((unsigned char) c > 126 || (unsigned char) c < 32) c = '_';
+    if (clm.size() % 2) clm.push_back (' ');
+    const uint32_t samples = (uint32_t) (numFrames * frameSize), dataBytes = samples * 4;
+    tag ("RIFF"); u32 (4 + (8 + 16) + (8 + 4) + (8 + (uint32_t) clm.size()) + (8 + dataBytes)); tag ("WAVE");
+    tag ("fmt "); u32 (16); u16 (3); u16 (1); u32 ((uint32_t) sampleRate); u32 ((uint32_t) sampleRate * 4); u16 (4); u16 (32);   // IEEE float, mono
+    tag ("fact"); u32 (4); u32 (samples);
+    tag ("clm "); u32 ((uint32_t) clm.size()); w.insert (w.end(), clm.begin(), clm.end());
+    tag ("data"); u32 (dataBytes);
+    const size_t at = w.size(); w.resize (at + dataBytes);
+    for (uint32_t i = 0; i < samples; ++i) { uint32_t b; std::memcpy (&b, &frames[i], 4); for (int k = 0; k < 4; ++k) w[at + i * 4 + (size_t) k] = (uint8_t) (b >> (8 * k)); }
+    return w;
 }
 
 inline Mesh orient (const float* raw, int numFloats, char up)

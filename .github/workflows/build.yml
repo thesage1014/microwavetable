@@ -22,17 +22,18 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=${{ github.workspace }}/webview2"
       - name: Build VST3 and standalone
-        run: cmake --build build --config Release --target Microwave_VST3 Microwave_Standalone --parallel
+        run: cmake --build build --config Release --target MicroWavetable_VST3 MicroWavetable_Standalone --parallel
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item -Recurse build/Microwave_artefacts/Release/VST3/Microwave.vst3 dist/
-          Copy-Item build/Microwave_artefacts/Release/Standalone/Microwave.exe dist/
+          Copy-Item -Recurse build/MicroWavetable_artefacts/Release/VST3/Micro-wavetable.vst3 dist/
+          Copy-Item build/MicroWavetable_artefacts/Release/Standalone/Micro-wavetable.exe dist/
           Copy-Item README.md dist/
+          Copy-Item LICENSE dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: Microwave-windows-vst3
+          name: Micro-wavetable-windows-vst3
           path: dist
 
   linux-tests:
@@ -47,7 +48,7 @@ jobs:
       - name: Configure and build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target Microwave_VST3 processor_test engine_test
+          cmake --build build --target MicroWavetable_VST3 processor_test engine_test
       - name: Engine matches the web page (JavaScript reference)
         run: |
           node tests/ref.js tools/microwave_web.html /tmp/ref bunny,castillo
@@ -58,4 +59,4 @@ jobs:
         run: |
           curl -sL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
           unzip -q pv.zip && chmod +x pluginval
-          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process build/Microwave_artefacts/Release/VST3/Microwave.vst3
+          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process build/MicroWavetable_artefacts/Release/VST3/Micro-wavetable.vst3

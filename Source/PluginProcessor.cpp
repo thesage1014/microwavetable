@@ -90,10 +90,24 @@ void MicrowaveProcessor::run()
         if (threadShouldExit() || jobSerial.load() != serial) continue;          // a newer object has been chosen
         collectRetired();
         if (bank.empty()) { scanProgress = -1.f; scanResult = 2; continue; }      // the laser saw nothing
+        {
+            const ScopedLock sl (exportLock);                                           // keep the fullest copy of each frame for exporting
+            exportTable.resize ((size_t) mw::FRAMES * mw::TABLE_SIZE);
+            for (int f = 0; f < mw::FRAMES; ++f)
+                std::memcpy (exportTable.data() + (size_t) f * mw::TABLE_SIZE, bank.data() + (size_t) f * mw::LEVELS * mw::TABLE_SIZE, sizeof (float) * mw::TABLE_SIZE);
+        }
         auto* b = new BankData { std::move (bank) };
         if (auto* old = pending.exchange (b)) delete old;                          // never picked up: just replace it
         scanProgress = -1.f; scanResult = 1;
     }
+}
+
+bool MicrowaveProcessor::getExportTable (std::vector<float>& out) const
+{
+    if (scanProgress.load() >= 0.f || scanResult.load() != 1) return false;
+    const ScopedLock sl (exportLock);
+    out = exportTable;
+    return ! out.empty();
 }
 
 void MicrowaveProcessor::retire (BankData* old)
