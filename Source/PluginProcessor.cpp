@@ -374,9 +374,20 @@ void MicrowaveProcessor::setStateInformation (const void* data, int size)
     if (in.isExhausted() || numFloats < 27 || numFloats > 60000000 || packedSize <= 0 || (int64) packedSize > in.getNumBytesRemaining()) return;
     MemoryBlock packed; in.readIntoMemoryBlock (packed, (ssize_t) packedSize);
     MemoryInputStream pin (packed, false);
-    GZIPDecompressorInputStream gz (&pin, false, GZIPDecompressorInputStream::gzipFormat);
+    GZIPDecompressorInputStream gz (&pin, false, GZIPDecompressorInputStream::zlibFormat);   // GZIPCompressorOutputStream writes zlib, not gzip
     m.raw.resize ((size_t) numFloats);
-    if (gz.read (m.raw.data(), numFloats * (int) sizeof (float)) != numFloats * (int) sizeof (float)) return;
+    {   // the decompressor hands back what it has decoded so far, not necessarily everything asked for: keep reading until the object is whole
+        auto* dst = reinterpret_cast<char*> (m.raw.data());
+        const size_t need = (size_t) numFloats * sizeof (float);
+        size_t got = 0;
+        while (got < need)
+        {
+            const int n = gz.read (dst + got, (int) std::min<size_t> (need - got, 1 << 20));
+            if (n <= 0) break;
+            got += (size_t) n;
+        }
+        if (got != need) return;
+    }
     if (m.up != 'x' && m.up != 'y') m.up = 'z';
     setMesh (std::move (m.raw), m.up, m.name, m.shape);
     resyncPos = true;                                                // the saved position is where it starts, not a move

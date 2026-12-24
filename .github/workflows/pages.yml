@@ -1,4 +1,4 @@
-# Publishes the web version (the web/ folder) as a GitHub Pages site.
+# Publishes the web version (the web/ folder) as a GitHub Pages site, at .../microwavetable/web (the bare site address redirects there).
 # One-time setup: in the repository, Settings > Pages > Build and deployment > Source: "GitHub Actions".
 name: pages
 on:
@@ -22,8 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Stage the site
+        run: |
+          mkdir -p _site/web
+          cp -r web/. _site/web/
+          printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=web/"><link rel="canonical" href="web/"><a href="web/">Micro-wavetable</a>\n' > _site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

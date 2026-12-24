@@ -2,7 +2,7 @@
 
 Micro-wavetable synth takes a 3D object and turns its contours into audio. To try it, click this link:
 
-[Try it here!](https://thesage1014.github.io/microwavetable/)
+[Try it here!](https://thesage1014.github.io/microwavetable/web)
 
 ![Micro-wavetable with the bunny in the microwave](docs/screenshot.png)
 
@@ -25,7 +25,8 @@ button belongs to the plugin.
 
 **Publishing the link.** `.github/workflows/pages.yml` publishes the `web/` folder as a GitHub Pages site. One-time
 setup: in the repository open *Settings > Pages* and set *Source* to *GitHub Actions*. After that every push to `main`
-that changes `web/` updates the site at https://thesage1014.github.io/microwavetable/ .
+that changes `web/` updates the site at https://thesage1014.github.io/microwavetable/web (the bare
+https://thesage1014.github.io/microwavetable/ address redirects there).
 
 Rebuild it from `tools/microwave_web.html` with `python3 tools/make_web.py node_modules/@fontsource` (fonts: `npm
 install @fontsource/caveat @fontsource/silkscreen @fontsource/vt323`).
@@ -96,7 +97,8 @@ off-screen for ten minutes after you last open the window, so Edge's browser pro
 Tested on Linux:
 - The C++ engine against the web page's own JavaScript: the audio is bit-identical and the wavetables match to 1e-5.
 - The processor with MIDI, pitch, legato, STOP, flick, parameters, saved state and swapping objects mid-note, and the
-  turntable position control (CC number and channel, hold and not, span, offset, invert, smoothing, resume, saved state).
+  turntable position control (CC number and channel, hold and not, span, offset, invert, smoothing, resume, saved state), and saving and
+  reloading objects of up to 200,000 triangles (`state_big`).
 - The real editor and web view in a window, with the native bridge working both ways.
 - pluginval at strictness level 5, including opening and closing the editor.
 - The settings drawer in the real window (a CC parks the turntable, the gear opens the drawer) and in Chrome at several window sizes.

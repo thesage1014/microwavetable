@@ -189,11 +189,14 @@ int main()
     // saved state round trip
     p.apvts.getParameter ("distort")->setValueNotifyingHost (0.8f);
     p.apvts.getParameter ("speed")->setValueNotifyingHost (p.apvts.getParameter ("speed")->convertTo0to1 (-0.5f));
+    { std::vector<float> tmp; for (int k = 0; k < 400; ++k) for (int c = 0; c < 9; ++c) tmp.push_back (std::sin ((float) (k * 9 + c) * 0.37f) * 0.5f + 0.001f * (float) c);
+      p.setMesh (tmp, 'x', "SAVED THING", "saved"); }                      // not the start object, so a restore that silently falls back to the bunny is caught
     MemoryBlock state; p.getStateInformation (state);
     MicrowaveProcessor q; q.setPlayConfigDetails (0, 2, sr, bs); q.prepareToPlay (sr, bs);
     q.setStateInformation (state.getData(), (int) state.getSize());
     CHECK (std::abs (q.apvts.getRawParameterValue ("distort")->load() - 0.8f) < 1e-4f, "distortion restored");
     CHECK (std::abs (q.apvts.getRawParameterValue ("speed")->load() + 0.5f) < 1e-3f, "negative speed restored");
+    CHECK (q.getMesh().name == "SAVED THING" && q.getMesh().up == 'x' && q.getMesh().shape == "saved", "object name, shape and up axis restored");
     CHECK (q.getMesh().raw.size() == p.getMesh().raw.size() && q.getMesh().raw == p.getMesh().raw, "object restored bit for bit (%zu floats, state %zu bytes)", q.getMesh().raw.size(), state.getSize());
     for (int i = 0; i < 200 && q.scanResult.load() == 0; ++i) Thread::sleep (25);
     CHECK (q.scanResult.load() == 1, "restored object is scanned again");

@@ -71,3 +71,11 @@ target_sources(editor_test PRIVATE tests/editor_test.cpp Source/PluginProcessor.
 target_include_directories(editor_test PRIVATE Source)
 target_compile_definitions(editor_test PRIVATE JUCE_WEB_BROWSER=1 JUCE_USE_CURL=0 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(editor_test PRIVATE MicroWavetableUI juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)
+
+# Saved-state round trip with large objects (what a host stores in the project file).
+juce_add_console_app(state_big PRODUCT_NAME "state_big" NEEDS_WEB_BROWSER TRUE)
+set_target_properties(state_big PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(state_big PRIVATE tests/state_big.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_include_directories(state_big PRIVATE Source)
+target_compile_definitions(state_big PRIVATE JUCE_WEB_BROWSER=1 JUCE_USE_CURL=0 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_STANDALONE_APPLICATION=1)
+target_link_libraries(state_big PRIVATE MicroWavetableUI juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)
